@@ -1,0 +1,62 @@
+# Builds the friends' trial of FormantForge (every instrument, no purchase prompts) from the public
+# 1984dim7/FormantForge repo and publishes it to GitHub Pages at https://dim7.jp/FF/.
+name: Build FormantForge friends trial
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Picks up new FormantForge commits once a day (04:00 JST). A FormantForge push can also start it
+  # right away with a repository_dispatch of type formantforge-updated (needs a token there).
+  schedule:
+    - cron: '0 19 * * *'
+  repository_dispatch:
+    types: [formantforge-updated]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: 1984dim7/FormantForge
+          ref: main
+          path: formantforge
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install web UI dependencies
+        run: npm --prefix formantforge/packages/web-ui ci || npm --prefix formantforge/packages/web-ui install
+      - name: Build the friends edition
+        run: npm --prefix formantforge/packages/web-ui run build
+        env:
+          VITE_EDITION: friends
+      - name: Keep it out of search results
+        run: |
+          sed -i 's#<head>#<head>\n    <meta name="robots" content="noindex, nofollow" />#' formantforge/packages/web-ui/dist/index.html
+          grep -q 'name="robots"' formantforge/packages/web-ui/dist/index.html
+          touch formantforge/packages/web-ui/dist/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: formantforge/packages/web-ui/dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
